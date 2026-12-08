@@ -1,0 +1,36 @@
+name: Siteyi yayinla
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Site paketini indir
+        run: |
+          set -e
+          : > site.zip
+          for id in $(cat parts.txt); do
+            curl -sSL --retry 3 -o part.bin "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+            cat part.bin >> site.zip
+          done
+          echo "$(cat site.sha256)  site.zip" | sha256sum -c -
+          mkdir -p _site && unzip -q site.zip -d _site
+          ls _site | head
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: d
+        uses: actions/deploy-pages@v4
