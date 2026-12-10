@@ -3,14 +3,18 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
   actions: read
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
+env:
+  MANIFEST: 1bLFoy1ysaNNkpLzeaJIQcuipk7XwkTuxWHT0Xi8BNdM
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -19,19 +23,52 @@ jobs:
       url: ${{ steps.d.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Site paketini indir
+      - name: Drive manifestini oku
+        id: m
         run: |
           set -e
-          : > site.zip
-          for id in $(cat parts.txt); do
-            curl -sSL --retry 3 -o part.bin "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
-            cat part.bin >> site.zip
+          curl -sSL --retry 3 "https://docs.google.com/document/d/${MANIFEST}/export?format=txt" | tr -d '\r' | sed 's/^\xEF\xBB\xBF//' > m.txt
+          cat m.txt
+          BASE=$(grep -o 'BASE: [A-Za-z0-9_ -]*' m.txt | head -1 | cut -d' ' -f2-)
+          BSHA=$(grep -o 'BASESHA: [0-9a-f]*' m.txt | head -1 | cut -d' ' -f2)
+          POSTS=$(grep -o 'POSTS:[A-Za-z0-9_ -]*' m.txt | head -1 | cut -d':' -f2- | xargs)
+          test -n "$BASE" && test -n "$BSHA"
+          SURUM=$(echo "$BSHA $POSTS $(sha256sum derle.py | cut -c1-12)" | sha256sum | cut -c1-16)
+          CANLI=$(curl -sSL --max-time 20 "https://wopodigital.com.tr/yayin-surumu.txt?t=$(date +%s)" | head -c 40 || true)
+          echo "surum=$SURUM canli=$CANLI"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$SURUM" = "$CANLI" ]; then echo "degisiklik=hayir" >> "$GITHUB_OUTPUT"; else echo "degisiklik=evet" >> "$GITHUB_OUTPUT"; fi
+          { echo "base=$BASE"; echo "bsha=$BSHA"; echo "posts=$POSTS"; echo "surum=$SURUM"; } >> "$GITHUB_OUTPUT"
+      - name: Siteyi indir, yazilari ekle, blogu uret
+        if: steps.m.outputs.degisiklik == 'evet'
+        run: |
+          set -e
+          : > base.zip
+          for id in ${{ steps.m.outputs.base }}; do
+            curl -sSL --retry 3 -o p.bin "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+            cat p.bin >> base.zip
           done
-          echo "$(cat site.sha256)  site.zip" | sha256sum -c -
-          mkdir -p _site && unzip -q site.zip -d _site
-          ls _site | head
+          echo "${{ steps.m.outputs.bsha }}  base.zip" | sha256sum -c -
+          mkdir -p w ek && unzip -q base.zip -d w
+          i=0
+          for id in ${{ steps.m.outputs.posts }}; do
+            i=$((i+1))
+            curl -sSL --retry 3 -o "ek/$(printf %04d $i)-${id}.json" "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t" || true
+          done
+          pip install -q pillow
+          python3 derle.py w ek
+          echo "${{ steps.m.outputs.surum }}" > w/site/yayin-surumu.txt
       - uses: actions/upload-pages-artifact@v4
+        if: steps.m.outputs.degisiklik == 'evet'
         with:
-          path: _site
+          path: w/site
       - id: d
+        if: steps.m.outputs.degisiklik == 'evet'
         uses: actions/deploy-pages@v5
+      - name: Zamanlayiciyi canli tut (ayda bir)
+        if: github.event_name == 'schedule'
+        run: |
+          if [ "$(date -u +%d%H)" = "0104" ]; then
+            date -u > canli-tut.txt
+            git config user.name "wopo-bot"; git config user.email "wopo-bot@users.noreply.github.com"
+            git add canli-tut.txt && git commit -m "canli tut" && git push || true
+          fi
