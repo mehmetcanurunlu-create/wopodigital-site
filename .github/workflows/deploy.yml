@@ -61,8 +61,18 @@ jobs:
         if: steps.m.outputs.degisiklik == 'evet'
         with:
           path: w/site
+      - name: Artifact hazir olsun diye bekle
+        if: steps.m.outputs.degisiklik == 'evet'
+        run: sleep 25
       - id: d
         if: steps.m.outputs.degisiklik == 'evet'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Ilk deneme olmadiysa bekle
+        if: steps.m.outputs.degisiklik == 'evet' && steps.d.outcome == 'failure'
+        run: sleep 60
+      - id: d2
+        if: steps.m.outputs.degisiklik == 'evet' && steps.d.outcome == 'failure'
         uses: actions/deploy-pages@v5
       - name: Zamanlayiciyi canli tut (ayda bir)
         if: github.event_name == 'schedule'
